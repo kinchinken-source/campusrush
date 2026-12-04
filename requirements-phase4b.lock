@@ -1,0 +1,13 @@
+celery==5.5.3
+kombu==5.5.4
+amqp==5.3.1
+billiard==4.2.2
+vine==5.1.0
+click-didyoumean==0.3.1
+click-plugins==1.1.1.2
+click-repl==0.3.0
+prompt-toolkit==3.0.52
+wcwidth==0.2.14
+python-dateutil==2.9.0.post0
+six==1.17.0
+tzdata==2025.2

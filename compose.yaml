@@ -1,0 +1,80 @@
+name: campusrush
+x-app: &app
+  image: localhost/campusrush-phase2:latest
+  build: .
+  env_file: .env
+  environment: &environment
+    REDIS_URL: redis://redis:6379/0
+    CACHE_ENABLED: ${CACHE_ENABLED:-false}
+    RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-false}
+    OPTIMIZED_HTTP: ${OPTIMIZED_HTTP:-false}
+    REDIS_CONNECT_TIMEOUT: ${REDIS_CONNECT_TIMEOUT:-0.5}
+    REDIS_OPERATION_TIMEOUT: ${REDIS_OPERATION_TIMEOUT:-0.5}
+    REDIS_NAMESPACE: ${REDIS_NAMESPACE:-campusrush:v1}
+    RATE_USER_LIMIT: ${RATE_USER_LIMIT:-20}
+    RATE_IP_LIMIT: ${RATE_IP_LIMIT:-200}
+    RATE_WINDOW_MS: ${RATE_WINDOW_MS:-10000}
+    DIAGNOSTICS_ENABLED: ${DIAGNOSTICS_ENABLED:-false}
+    DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+    TEST_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/campusrush_test
+  init: true
+
+services:
+  db:
+    image: docker.io/library/postgres:18.6
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "127.0.0.1:${DB_PORT:-28432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    command: ["postgres", "-c", "max_connections=100", "-c", "shared_buffers=128MB"]
+    cpus: 1
+    mem_limit: 512m
+    restart: unless-stopped
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+  api:
+    <<: *app
+    ports:
+      - "127.0.0.1:${API_PORT:-28080}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    cpus: 1
+    mem_limit: 512m
+    restart: unless-stopped
+  test:
+    <<: *app
+    profiles: ["tools"]
+    command: ["sh", "-c", "python scripts/create_test_db.py && pytest -v -o cache_dir=work/pytest-cache"]
+    depends_on:
+      db:
+        condition: service_healthy
+  redis:
+    image: docker.io/library/redis:7.4-alpine
+    profiles: ["phase2"]
+    command: ["redis-server", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-28379}:6379"
+    cpus: 0.5
+    mem_limit: 192m
+
+volumes:
+  postgres_data:

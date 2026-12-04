@@ -1,0 +1,88 @@
+x-background: &background
+  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+  BROKER_URL: amqp://campusrush:${RABBITMQ_PASSWORD:?generate .env credentials}@broker:5672//
+  DB_POOL_SIZE: "2"
+  DB_MAX_OVERFLOW: "0"
+
+services:
+  db:
+    command: [postgres, -c, max_connections=100, -c, shared_buffers=128MB, -c, track_commit_timestamp=on]
+
+  migrate:
+    image: localhost/campusrush-p4b:dev
+    build:
+      context: .
+      dockerfile: Dockerfile.phase4b
+
+  api1:
+    image: localhost/campusrush-p4b:dev
+    environment:
+      OUTBOX_ENABLED: "${P4_OUTBOX_ENABLED:-true}"
+
+  api2:
+    image: localhost/campusrush-p4b:dev
+    environment:
+      OUTBOX_ENABLED: "${P4_OUTBOX_ENABLED:-true}"
+
+  test:
+    image: localhost/campusrush-p4b:dev
+    environment:
+      OUTBOX_ENABLED: "false"
+
+  broker:
+    image: docker.io/library/rabbitmq:4.1-alpine
+    hostname: broker
+    environment:
+      RABBITMQ_DEFAULT_USER: campusrush
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+S 2:2"
+      RABBITMQ_CTL_ERL_ARGS: "+S 1:1"
+      RABBITMQ_DEFAULT_PASS: "${RABBITMQ_PASSWORD:?generate .env credentials}"
+    volumes:
+      - rabbit_data:/var/lib/rabbitmq
+    networks: [data]
+    healthcheck:
+      test: [CMD, nc, -z, -w, "3", 127.0.0.1, "5672"]
+      interval: 5s
+      timeout: 8s
+      retries: 20
+    cpus: 0.5
+    mem_limit: 512m
+    restart: unless-stopped
+
+  relay:
+    image: localhost/campusrush-p4b:dev
+    env_file: .env
+    environment:
+      <<: *background
+    init: true
+    networks: [data]
+    command: [python, -m, app.outbox_relay]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      broker:
+        condition: service_healthy
+    cpus: 0.25
+    mem_limit: 128m
+    restart: unless-stopped
+
+  worker:
+    image: localhost/campusrush-p4b:dev
+    env_file: .env
+    environment:
+      <<: *background
+      DB_APPLICATION_NAME: campusrush-worker
+    init: true
+    networks: [data]
+    command: [celery, -A, app.notification_tasks:celery_app, worker, --loglevel=INFO, --pool=prefork, --concurrency=1, --without-gossip, --without-mingle, --without-heartbeat]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      broker:
+        condition: service_healthy
+    cpus: 0.5
+    mem_limit: 256m
+    restart: unless-stopped
+
+volumes:
+  rabbit_data:

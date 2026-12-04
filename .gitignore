@@ -1,0 +1,19 @@
+.venv/
+.env
+.env.*
+!.env.example
+work/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+loadtests/users.json
+*.zip
+*.tar.gz
+# Raw experiments are delivered as artifacts, not silently removed.
+evidence/*
+!evidence/README.md
+!evidence/summary/
+evidence/summary/*
+!evidence/summary/*.json

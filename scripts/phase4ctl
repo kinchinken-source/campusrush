@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mode=${1:?Specify a or b}
+shift
+case "$mode" in
+  a) files=(-f compose.phase4a.yaml); project=campusrush-p4a ;;
+  b) files=(-f compose.phase4a.yaml -f compose.phase4b.yaml); project=campusrush-p4b
+     export P4_PORT=${P4_PORT:-32080}
+     export P4_EDGE_SUBNET=${P4_EDGE_SUBNET:-10.87.45.0/24}
+     export P4_PROXY_IP=${P4_PROXY_IP:-10.87.45.10}
+     if [[ ${P4_FAULT_TEST:-false} == true ]]; then
+       files+=(-f deploy/phase4b-test.yaml)
+     fi ;;
+  *) exit 2 ;;
+esac
+case "${P4_ENGINE:-docker}" in
+  docker) compose=(docker compose) ;;
+  podman) compose=("${P4_COMPOSE_PROVIDER:-podman-compose}") ;;
+  *) exit 2 ;;
+esac
+exec "${compose[@]}" "${files[@]}" -p "$project" "$@"
